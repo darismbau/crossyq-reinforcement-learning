@@ -7,9 +7,11 @@ import sys
 
 import pygame
 
+from agent_q import AgentQ, ACTIONS
 from ai import CrossyAI
+from perception import percevoir
 from settings import (LEAD, HOP_T, COL_MAX, WRAP, LOG_SNAP_SPEED, LOG_DIP_DEPTH, LOG_DIP_TIME,
-                      SAVE_FILE, ZT, SKINS, LEVEL_STEP,
+                      SAVE_FILE, ZT, SKINS, LEVEL_STEP, AI_STEP, Q_TABLE_FILE,
                       CAM_SMOOTH_Y, CAM_SMOOTH_X, COP_INTERVAL_START, COP_INTERVAL_END, COP_MIN_SCORE, COP_SPEED)
 from utils import shade, pd, creep_speed, difficulty
 from world import World, ground_z, ground_color
@@ -27,8 +29,10 @@ class Game(RenderMixin):
         self.best, self.coins = 0, 0
         self.owned, self.skin_i = {s["name"] for s in SKINS if s["price"] == 0}, 0     # les persos gratuits sont débloqués
         self.snd = make_sounds()
-        self.ai = CrossyAI()
-        self.ai_enabled = False
+        self.ai = CrossyAI()               # agent à règles écrites à la main (référence)
+        self.agent_q = AgentQ.charger(Q_TABLE_FILE) if Q_TABLE_FILE.exists() else None   # agent entraîné
+        self.ai_mode = None                # None = joueur humain | "q" = Q-learning | "regles" = agent à règles
+        self.ai_vue = None                 # dernière décision de l'agent Q (affichée dans le HUD)
         self.ai_timer = 0.0
         self.load()
         self.t = 0.0
@@ -59,8 +63,8 @@ class Game(RenderMixin):
         self.save()
 
     # ---- état ----
-    def reset(self, state="play"):
-        self.world = World()
+    def reset(self, state="play", seed=None):
+        self.world = World(seed)
         self.p = Player()
         if state == "title":
             self.p.face = (0, -1)
@@ -77,6 +81,7 @@ class Game(RenderMixin):
         self.cop_t = self.cop_delay()
         self.cop_row = None
         self.ai_timer = 0.0
+        self.ai_vue = None
         self.stop_siren()
         self.world.generate(30)
 
@@ -156,8 +161,10 @@ class Game(RenderMixin):
             pygame.quit()
             sys.exit()
         if k == pygame.K_i and self.state in ("title", "play"):
-            self.ai_enabled = not self.ai_enabled
-            self.ai_timer = 0.0
+            # I : humain -> agent Q-learning -> agent à règles -> humain
+            modes = [None, "q", "regles"] if self.agent_q else [None, "regles"]
+            self.ai_mode = modes[(modes.index(self.ai_mode) + 1) % len(modes)]
+            self.ai_timer, self.ai_vue = 0.0, None
             if self.state == "title":
                 self.state = "play"
             return
@@ -484,10 +491,16 @@ class Game(RenderMixin):
             return
         w.generate(int(self.cam_y) + 30)
         w.prune(int(self.cam_y) - 16)
-        if self.ai_enabled and not self.paused and self.state == "play":
+        if self.ai_mode and not self.paused and self.state == "play":
             self.ai_timer += dt
-            if self.ai_timer >= 0.18:
+            if self.ai_timer >= AI_STEP:
                 self.ai_timer = 0.0
-                action = self.ai.choose_action(self)
+                if self.ai_mode == "q":            # politique apprise : argmax_a Q(s, a), sans exploration
+                    etat = percevoir(self)
+                    a = self.agent_q.meilleure_action(etat)
+                    self.ai_vue = (etat, list(self.agent_q.valeurs(etat)), a)
+                    action = ACTIONS[a]
+                else:
+                    action = self.ai.choose_action(self)
                 if action is not None:
                     self.try_hop(*action)
