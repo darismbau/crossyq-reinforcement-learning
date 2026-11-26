@@ -1,0 +1,69 @@
+"""Compare 3 agents sur les MÊMES cartes (jamais vues à l'entraînement) :
+aléatoire, agent à règles écrites à la main, agent Q-learning entraîné (sans exploration).
+
+    python evaluate.py --parties 100
+"""
+import argparse
+import random
+import statistics
+from pathlib import Path
+
+from agent_q import AgentQ, ACTIONS
+from rl_env import EnvCrossy
+from settings import Q_TABLE_FILE
+from train import MAX_PAS
+
+GRAINE_TEST = 10**9                                    # cartes de test distinctes de celles d'entraînement
+
+
+def jouer(env, choisir, graine):
+    """Joue une partie complète et renvoie le score (rangées traversées)."""
+    etat = env.reset(graine)
+    for _ in range(MAX_PAS):
+        etat, _, fini = env.step(choisir(etat))
+        if fini:
+            break
+    return env.score
+
+
+def evaluer(parties=100, q_table=Q_TABLE_FILE):
+    random.seed(0)
+    env = EnvCrossy()
+    agent = AgentQ.charger(q_table)
+    regles = env.jeu.ai
+
+    def choisir_regles(_):
+        coup = regles.choose_action(env.jeu)
+        return ACTIONS.index(coup)                     # None = attendre
+
+    agents = {"aléatoire": lambda _: random.randrange(len(ACTIONS)),
+              "règles (à la main)": choisir_regles,
+              "Q-learning": agent.meilleure_action}
+    return {nom: [jouer(env, choisir, GRAINE_TEST + i) for i in range(parties)] for nom, choisir in agents.items()}
+
+
+def tracer(resultats, chemin):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    noms = list(resultats)
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    ax.boxplot([resultats[n] for n in noms], showmeans=True)
+    ax.set_xticks(range(1, len(noms) + 1), noms)
+    ax.set(ylabel="rangées traversées", title=f"Score sur {len(resultats[noms[0]])} cartes de test")
+    ax.grid(axis="y", alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(chemin, dpi=130)
+    plt.close(fig)
+
+
+if __name__ == "__main__":
+    args = argparse.ArgumentParser()
+    args.add_argument("--parties", type=int, default=100)
+    args.add_argument("--q_table", type=Path, default=Q_TABLE_FILE)
+    a = args.parse_args()
+    res = evaluer(a.parties, a.q_table)
+    print(f"{'agent':20s} {'moyenne':>8s} {'médiane':>8s} {'max':>5s}")
+    for nom, s in res.items():
+        print(f"{nom:20s} {statistics.mean(s):8.1f} {statistics.median(s):8.1f} {max(s):5d}")
+    tracer(res, a.q_table.with_name("comparaison_agents.png" if a.q_table == Q_TABLE_FILE else "comparaison_" + a.q_table.stem + ".png"))
