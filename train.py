@@ -14,7 +14,7 @@ from settings import Q_TABLE_FILE
 MAX_PAS = 1500                                         # limite de pas : chaque épisode se termine
 
 
-def entrainer(episodes=3000, alpha=0.1, gamma=0.95, eps_debut=1.0, eps_fin=0.02, graine=0, afficher=True):
+def entrainer(episodes=30000, alpha=0.1, gamma=0.95, eps_debut=1.0, eps_fin=0.02, graine=0, afficher=True):
     """Boucle de Q-learning du cours. Renvoie l'agent et le score de chaque épisode."""
     random.seed(graine)
     env, agent = EnvCrossy(), AgentQ(alpha, gamma, eps_debut)
@@ -59,7 +59,7 @@ def tracer(scores, chemin, titre):
 
 if __name__ == "__main__":
     args = argparse.ArgumentParser()
-    args.add_argument("--episodes", type=int, default=3000)
+    args.add_argument("--episodes", type=int, default=30000)
     args.add_argument("--alpha", type=float, default=0.1)
     args.add_argument("--gamma", type=float, default=0.95)
     args.add_argument("--graine", type=int, default=0)
