@@ -32,7 +32,11 @@ LOG_H = 9                   # hauteur des troncs au-dessus de l'eau
 DIFF_RANGE = 250.0          # rangées pour atteindre la difficulté maximale
 LEVEL_STEP = 25             # une rangée-palier "Niveau N" toutes les 25 rangées
 
-SAVE_FILE = Path.home() / ".froggy_road.json"
+SAVE_FILE = Path.home() / ".crossyq.json"
+
+# --- agents (IA) ---
+AI_STEP = 0.18               # une décision de l'IA toutes les 0,18 s (jeu ET entraînement)
+Q_TABLE_FILE = Path(__file__).resolve().parent / "results" / "q_table.json"
 
 # --- hauteur (z) du sol de chaque type de rangée ---
 ZT = {"grass": 10, "road": 4, "river": -2, "pads": -2, "rail": 5}

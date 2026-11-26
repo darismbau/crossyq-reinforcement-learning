@@ -91,8 +91,8 @@ class World:
     SECTION_EASY = dict(meadow=4.0, road=1.5, chaos=3.2, river=0.5, lilies=0.35, rail=0.7, crossing=0.0, mixed=0.0)
     SECTION_HARD = dict(meadow=1.2, road=3.6, chaos=2.0, river=3.6, lilies=1.9, rail=1.5, crossing=1.3, mixed=2.1)
 
-    def __init__(self):
-        self.rng = random.Random()
+    def __init__(self, seed=None):
+        self.rng = random.Random(seed)
         self.rows = {}
         self.last, self.run = "grass", 0
         self.plan = ["grass"]                 # rangées déjà planifiées ("rest" = herbe de repos) ; départ en douceur
