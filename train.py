@@ -1,6 +1,6 @@
 """Entraînement de l'agent Q-learning sur le vrai jeu (sans affichage).
 
-    python train.py                       # 3000 épisodes, gamma = 0.95
+    python train.py                       # 30 000 épisodes, gamma = 0.95
     python train.py --episodes 5000 --gamma 0.5 --sortie results/q_table_g05.json
 """
 import argparse
