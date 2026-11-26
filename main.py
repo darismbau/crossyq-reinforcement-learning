@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-FROGGY ROAD - point d'entrée.   Lancement :  python3 main.py
+CROSSYQ - point d'entrée.   Lancement :  python3 main.py
 
 Contrôles :  flèches / ZQSD / WASD  (ESPACE = avancer)
              P = pause, R = rejouer, ECHAP = quitter
              C = changer de personnage (écran titre, déblocage avec les pièces)
+             I = humain -> IA Q-learning -> IA à règles (entraîner d'abord : python train.py)
 
 Installation :  pip install pygame-ce   (ou)   pip install pygame
 """
@@ -18,7 +19,7 @@ from game import Game
 
 def main():
     pygame.init()
-    pygame.display.set_caption("Crossy Road")
+    pygame.display.set_caption("CrossyQ - Reinforcement Learning")
     try:
         screen = pygame.display.set_mode((W, H), pygame.SCALED | pygame.RESIZABLE)
     except (pygame.error, AttributeError):

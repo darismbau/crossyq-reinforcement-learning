@@ -704,24 +704,27 @@ class RenderMixin:
         self.text(str(self.coins), self.f_mid, (W - 46, 10), anchor="right")
         if self.state in ("play", "dead"):
             self.text("Niveau %d" % self.level, self.f_small, (W // 2, 10), (255, 240, 120), anchor="top")
-        if self.ai_enabled and self.state in ("play", "dead"):
-            self.text("IA active - I pour reprendre", self.f_small, (20, 108), (170, 255, 170), anchor="left")
+        if self.state in ("play", "dead"):
+            self.draw_mode_badge()
+        if self.ai_mode == "q" and self.ai_vue and self.state in ("play", "dead"):
+            self.draw_q_panel()
         if self.state == "play" and self.t - self.lvl_t < 1.6:
             self.text("NIVEAU %d !" % self.level, self.f_mid, (W // 2, 300), (255, 240, 120))
         if self.state == "title":
             ov = pygame.Surface((W, H), pygame.SRCALPHA)
             ov.fill((0, 0, 0, 90))
             s.blit(ov, (0, 0))
-            self.text("CROSSY ROAD", self.f_big, (W // 2, 170), (255, 240, 120))
-            self.text("Traverse sans te faire écraser !", self.f_mid, (W // 2, 244))
+            self.text("CROSSYQ", self.f_big, (W // 2, 170), (255, 240, 120))
+            self.text("Un agent apprend à traverser", self.f_mid, (W // 2, 236))
+            self.text("Reinforcement Learning  -  Q-learning", self.f_small, (W // 2, 276), (170, 220, 255))
             sk = SKINS[self.skin_i]
             lock = "" if sk["name"] in self.owned else "  -  verrouillé : %d pièces" % sk["price"]
             self.text("C : personnage  >  %s%s" % (sk["name"], lock), self.f_small, (W // 2, 520),
                       (255, 220, 80) if not lock else (255, 140, 140))
             self.text("ESPACE ou flèches ", self.f_mid, (W // 2, 570))
             self.text("pour commencer !", self.f_mid, (W // 2, 610))
-            self.text("Flèches / ZQSD / WASD  -  I : activer l'IA", self.f_small, (W // 2, 660))
-            self.text("P : pause  -  R : rejouer", self.f_small, (W // 2, 794))
+            self.text("Flèches / ZQSD / WASD  -  I : laisser jouer l'IA", self.f_small, (W // 2, 660))
+            self.text("P : pause  -  R : rejouer", self.f_small, (W // 2, 692))
         elif self.state == "dead" and self.dead_t > (1.3 if self.dead == "eagle" else 0.8):
             ov = pygame.Surface((W, H), pygame.SRCALPHA)
             ov.fill((0, 0, 0, 120))
@@ -734,3 +737,49 @@ class RenderMixin:
             self.text("ESPACE pour rejouer", self.f_mid, (W // 2, 500))
         elif self.paused:
             self.text("PAUSE", self.f_big, (W // 2, H // 2))
+
+    # ---- affichage des agents (IA) ----
+    MODES = {None: ("Joueur humain", (220, 220, 220)), "q": ("IA : Q-learning", (120, 230, 140)),
+             "regles": ("IA : règles écrites à la main", (255, 200, 110))}
+    DANGER = [("bloqué", (130, 134, 146)), ("libre", (90, 205, 110)),
+              ("serré", (250, 170, 60)), ("mortel", (235, 70, 70))]
+    NOMS = ["Haut", "Gauche", "Droite", "Bas", "Attendre"]
+
+    def petite_police(self):
+        if not hasattr(self, "_f_tiny"):
+            self._f_tiny = pygame.font.Font(None, 22)
+        return self._f_tiny
+
+    def draw_mode_badge(self):
+        """Pastille en haut à gauche : qui joue (humain, agent Q-learning, agent à règles)."""
+        nom, col = self.MODES[self.ai_mode]
+        f = self.petite_police()
+        img = f.render(nom + "   (I : changer)", True, (20, 24, 30))
+        box = pygame.Rect(16, 108, img.get_width() + 30, 26)
+        pygame.draw.rect(self.screen, col, box, border_radius=13)
+        pygame.draw.circle(self.screen, (20, 24, 30), (box.x + 13, box.centery), 5)
+        self.screen.blit(img, (box.x + 22, box.centery - img.get_height() // 2))
+
+    def draw_q_panel(self):
+        """Panneau "cerveau" de l'agent : ce qu'il perçoit (danger par action) et ses Q-valeurs."""
+        etat, q, choix = self.ai_vue
+        f = self.petite_police()
+        x0, y0, larg, haut = 12, H - 214, 300, 202
+        panneau = pygame.Surface((larg, haut), pygame.SRCALPHA)
+        pygame.draw.rect(panneau, (16, 20, 32, 205), panneau.get_rect(), border_radius=14)
+        self.screen.blit(panneau, (x0, y0))
+        self.screen.blit(f.render("Ce que voit l'agent   |   Q(s, a)", True, (200, 215, 255)), (x0 + 14, y0 + 10))
+        q_min, q_max = min(q), max(q)
+        for i, nom in enumerate(self.NOMS):
+            y = y0 + 38 + i * 30
+            label, col = self.DANGER[etat[i]]
+            if i == choix:                                   # action choisie = argmax Q
+                pygame.draw.rect(self.screen, (255, 226, 90), (x0 + 6, y - 4, larg - 12, 26), 2, border_radius=8)
+            pygame.draw.circle(self.screen, col, (x0 + 20, y + 9), 7)
+            self.screen.blit(f.render(nom, True, (240, 240, 245)), (x0 + 34, y + 2))
+            self.screen.blit(f.render(label, True, col), (x0 + 116, y + 2))
+            k = 0.5 if q_max == q_min else (q[i] - q_min) / (q_max - q_min)
+            pygame.draw.rect(self.screen, (52, 58, 76), (x0 + 176, y + 3, 72, 12), border_radius=6)
+            pygame.draw.rect(self.screen, (90, 205, 110) if q[i] >= 0 else (235, 90, 80),
+                             (x0 + 176, y + 3, max(6, int(72 * k)), 12), border_radius=6)
+            self.screen.blit(f.render("%+.1f" % q[i], True, (240, 240, 245)), (x0 + 254, y + 2))
