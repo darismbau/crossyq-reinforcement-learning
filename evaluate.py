@@ -1,16 +1,18 @@
-"""Compare 3 agents sur les MÊMES cartes (jamais vues à l'entraînement) :
-aléatoire, agent à règles écrites à la main, agent Q-learning entraîné (sans exploration).
+"""Compare 4 agents sur les MÊMES cartes (jamais vues à l'entraînement) :
+aléatoire, agent à règles écrites à la main, Q-learning (Q-table) et DQN (réseau), sans exploration.
 
-    python evaluate.py --parties 100
+    python evaluate.py --parties 200
 """
 import argparse
 import random
 import statistics
 from pathlib import Path
 
+from agent_dqn import AgentDQN
 from agent_q import AgentQ, ACTIONS
+from observation import observer
 from rl_env import EnvCrossy
-from settings import Q_TABLE_FILE
+from settings import Q_TABLE_FILE, DQN_FILE
 from train import MAX_PAS
 
 GRAINE_TEST = 10**9                                    # cartes de test distinctes de celles d'entraînement
@@ -26,10 +28,12 @@ def jouer(env, choisir, graine):
     return env.score
 
 
-def evaluer(parties=100, q_table=Q_TABLE_FILE):
+def evaluer(parties=100, q_table=Q_TABLE_FILE, dqn=DQN_FILE):
     random.seed(0)
-    env = EnvCrossy()
+    env = EnvCrossy()                                  # état discret pour la Q-table
+    env_dqn = EnvCrossy(observer)                      # observation riche pour le réseau
     agent = AgentQ.charger(q_table)
+    reseau = AgentDQN.charger(dqn)
     regles = env.jeu.ai
 
     def choisir_regles(_):
@@ -39,7 +43,9 @@ def evaluer(parties=100, q_table=Q_TABLE_FILE):
     agents = {"aléatoire": lambda _: random.randrange(len(ACTIONS)),
               "règles (à la main)": choisir_regles,
               "Q-learning": agent.meilleure_action}
-    return {nom: [jouer(env, choisir, GRAINE_TEST + i) for i in range(parties)] for nom, choisir in agents.items()}
+    res = {nom: [jouer(env, choisir, GRAINE_TEST + i) for i in range(parties)] for nom, choisir in agents.items()}
+    res["DQN"] = [jouer(env_dqn, reseau.meilleure_action, GRAINE_TEST + i) for i in range(parties)]
+    return res
 
 
 def tracer(resultats, chemin):
@@ -59,10 +65,11 @@ def tracer(resultats, chemin):
 
 if __name__ == "__main__":
     args = argparse.ArgumentParser()
-    args.add_argument("--parties", type=int, default=100)
+    args.add_argument("--parties", type=int, default=200)
     args.add_argument("--q_table", type=Path, default=Q_TABLE_FILE)
+    args.add_argument("--dqn", type=Path, default=DQN_FILE)
     a = args.parse_args()
-    res = evaluer(a.parties, a.q_table)
+    res = evaluer(a.parties, a.q_table, a.dqn)
     print(f"{'agent':20s} {'moyenne':>8s} {'médiane':>8s} {'max':>5s}")
     for nom, s in res.items():
         print(f"{nom:20s} {statistics.mean(s):8.1f} {statistics.median(s):8.1f} {max(s):5d}")

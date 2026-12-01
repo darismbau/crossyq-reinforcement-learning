@@ -1,9 +1,9 @@
 # CrossyQ - Reinforcement Learning
 
-Un agent apprend tout seul à traverser routes, rivières et voies ferrées, grâce au **Q-learning**.
+Un agent apprend tout seul à traverser routes, rivières et voies ferrées. Deux algorithmes **model-free** du cours, l'un après l'autre : le **Q-learning** (une Q-table), puis le **Deep Q-Network (DQN)** (un réseau de neurones), qui est notre agent final.
 Projet du cours *Artificial Intelligence and Reinforcement Learning* (ENSISA, 2A Informatique & Réseaux, 2026-2027).
 
-![Agent Q-learning en action](results/demo.gif)
+![Agent en action](results/demo.gif)
 
 > Jeu original codé en Python avec Pygame (graphismes en cubes générés par le code). Inspiré de Crossy Road, sans lien avec Hipster Whale.
 
@@ -23,14 +23,34 @@ Sur l'écran titre, appuyer sur **I** pour laisser jouer l'IA. Chaque appui sur 
 | Mode | Qui joue |
 |---|---|
 | Joueur humain | vous, au clavier |
-| IA : Q-learning | l'agent entraîné (Q-table dans `results/q_table.json`) |
+| IA : Deep Q-Network | l'agent final, un réseau de neurones entraîné (`results/dqn.npz`) |
+| IA : Q-learning | le premier agent, une Q-table (`results/q_table.json`) |
 | IA : règles écrites à la main | un agent de comparaison, qui n'apprend rien |
 
-En mode Q-learning, le panneau en bas à gauche montre en direct ce que voit l'agent (danger de chaque action) et ses Q-valeurs. L'action entourée en jaune est celle qu'il choisit.
+En mode DQN ou Q-learning, le panneau en bas à gauche montre en direct le danger de chaque action et les Q-valeurs de l'agent. L'action entourée en jaune est celle qu'il choisit.
 
 **Contrôles :** flèches, ZQSD ou WASD pour bouger, Espace pour avancer, P pause, R rejouer, C changer de personnage (écran titre), Échap quitter.
 
 **Optionnel :** environnement virtuel avant `pip install` : `python -m venv .venv`, puis `.venv\Scripts\activate` (Windows) ou `source .venv/bin/activate` (Linux, macOS).
+
+## Résultats
+
+Score = nombre de rangées traversées, sur **200 cartes jamais vues pendant l'entraînement** (les mêmes pour tous les agents).
+
+| Agent | Score moyen | Médiane | Meilleur |
+|---|---|---|---|
+| Aléatoire | 1.7 | 1 | 8 |
+| Règles écrites à la main (`ai.py`) | 40.1 | 32.5 | 165 |
+| Q-learning (Q-table, 30 000 parties) | 61.4 | 64.5 | 162 |
+| **DQN (réseau de neurones, 1 million de pas)** | **92.1** | **93** | **225** |
+
+Sur 1000 autres cartes : Q-learning 56.6 de moyenne, DQN 92.3. Le DQN fait **environ 60 % de mieux** que le Q-learning.
+
+| Comparaison des agents | Apprentissage du DQN | Apprentissage du Q-learning |
+|---|---|---|
+| ![](results/comparaison_agents.png) | ![](results/courbe_dqn.png) | ![](results/courbe_q_table.png) |
+
+Les courbes d'entraînement sont plus basses que les scores finaux : pendant l'entraînement l'agent explore encore (ε ≥ 0.02), pendant l'évaluation il n'explore plus (ε = 0).
 
 ## Le Q-learning en 2 minutes
 
@@ -52,61 +72,60 @@ Q(s, a) ← Q(s, a) + α [ r + γ max_a' Q(s', a') − Q(s, a) ]
 
 Pour découvrir de bonnes actions, l'agent suit une politique **ε-greedy** : avec la probabilité ε il joue au hasard (exploration), sinon il prend l'action de plus grande Q-valeur (exploitation). ε part de 1 (tout au hasard) et descend à 0.02 au fil de l'entraînement. En jeu, ε = 0 : l'agent applique ce qu'il a appris.
 
+**Sa limite.** Une Q-table a une case par situation : l'état doit rester petit. Le nôtre décrit seulement le danger des 5 cases voisines (865 situations rencontrées). L'agent ne voit pas plus loin qu'un coup, et plus d'entraînement n'y change rien (60 000 parties font moins bien que 30 000).
+
+## Le DQN : remplacer la Q-table par un réseau de neurones
+
+Même principe, même cible `r + γ max Q(s', a')`, même ε-greedy. Mais `Q(s, a)` est calculé par un **réseau de neurones** au lieu d'être lu dans un tableau. Le réseau généralise : deux situations proches donnent des Q-valeurs proches, même s'il n'a jamais vu l'une des deux. On peut donc lui donner une observation beaucoup plus riche.
+
+**Ce qu'il voit** (`observation.py`, 392 nombres) : une grille de 7 colonnes sur 6 rangées autour du poulet (1 derrière, 4 devant). Pour chaque case : bord du terrain, arbre, et sa sécurité à 6 instants futurs, de 0 à 0,9 s (+1 sûr, 0 véhicule proche, -1 mort : véhicule, train, eau). Plus le type de chaque rangée, la distance à l'aigle et la perception de la Q-table. Il voit donc plusieurs coups à l'avance.
+
+**Le réseau** (`agent_dqn.py`, écrit avec numpy seulement) : 392 entrées, 2 couches cachées de 256 neurones (ReLU), 5 sorties = `Q(s, haut)`, `Q(s, gauche)`, ..., `Q(s, attendre)`.
+
+**Les ingrédients du DQN :**
+
+| Ingrédient | Pourquoi |
+|---|---|
+| **Replay buffer** (200 000 transitions) | On apprend sur des paquets de 64 transitions tirées au hasard dans le passé, pas seulement sur la dernière : les exemples sont moins corrélés et chacun sert plusieurs fois. |
+| **Target network** | Une copie figée du réseau calcule la cible `r + γ max Q(s', a')`, recopiée tous les 2000 pas. Sans elle, la cible bouge à chaque correction et l'apprentissage diverge. |
+| **Double DQN** | Le réseau choisit `a'`, la copie l'évalue : évite de surestimer les Q-valeurs. |
+| **Perte de Huber + Adam** | Descente de gradient stable sur l'erreur `Q(s, a) − cible`. |
+
+Réglages : γ = 0.99, learning rate 2.5e-4, ε de 1 à 0.02 sur les 300 000 premiers pas, 1 million de pas (environ 16 000 parties). Pendant l'entraînement, le réseau est testé sur 40 cartes de validation tous les 50 000 pas et on garde le meilleur.
+
 ## Ce qu'on a repris du cours
 
 | Notion du cours (séance 3) | Dans le projet |
 |---|---|
-| Agent, environnement, state, action, reward | Le poulet, le jeu, la perception, 5 actions, +1 / -10 |
+| Agent, environnement, state, action, reward | Le poulet, le jeu, la perception / l'observation, 5 actions, +1 / -10 |
 | Épisode | Une partie, jusqu'à la mort ou 1500 décisions |
-| Propriété de Markov | L'état contient tout ce qui compte pour la suite : danger de chaque case, y compris les véhicules qui arrivent |
-| Model-free | L'agent ne connaît pas les probabilités de transition, il apprend par l'expérience |
+| Propriété de Markov | L'état contient ce qui compte pour la suite : où seront les véhicules, les trains, les bûches |
+| Model-free | Aucun des deux agents ne connaît les probabilités de transition, ils apprennent par l'expérience |
 | ε-greedy, exploration / exploitation | ε décroissant de 1 à 0.02 |
-| Discount factor γ | Expérience : γ = 0.5 rend l'agent "myope" (score 32.8 contre 55.2 avec γ = 0.95) |
+| Discount factor γ | Expérience : γ = 0.5 rend l'agent Q-learning "myope" (score 32.8 contre 55.2 avec γ = 0.95) |
 | Q-learning, Q-table | `agent_q.py` |
-| Limite de la Q-table, Deep Q-learning | Pour apprendre depuis les pixels, il faudrait un DQN (piste d'amélioration) |
+| Limite de la Q-table, Deep Q-learning (DQN) | `agent_dqn.py` : +60 % par rapport à la Q-table |
 
 ## Modélisation
 
-| Élément | Choix |
-|---|---|
-| **State** | Pour chacune des 5 actions, le danger de la case visée : `bloqué` (arbre, bord), `libre`, `serré` (véhicule ou train proche), `mortel` (collision, eau, aigle). Plus le côté de l'ouverture la plus proche quand des arbres bloquent la rangée devant. Au plus 2304 états, 865 rencontrés. |
-| **Actions** | haut, gauche, droite, bas, attendre. Une décision toutes les 0,18 s. |
-| **Reward** | +1 par nouvelle rangée atteinte, -10 à la mort (écrasé, noyé, attrapé par l'aigle). |
-| **Épisode** | Une partie, jusqu'à la mort ou 1500 décisions. |
-
-La perception (`perception.py`) dit ce qui va arriver, jamais quoi faire : c'est la Q-table qui apprend la décision.
-
-## Résultats
-
-Score = nombre de rangées traversées, sur **200 cartes jamais vues pendant l'entraînement**.
-
-| Agent | Score moyen | Médiane | Meilleur |
-|---|---|---|---|
-| Aléatoire | 1.9 | 2 | 7 |
-| Règles écrites à la main (`ai.py`) | 39.9 | 32.5 | 136 |
-| **Q-learning (30 000 épisodes)** | **61.5** | **68** | **166** |
-
-| Courbe d'apprentissage | Comparaison des agents | Effet de γ |
+| Élément | Q-learning | DQN |
 |---|---|---|
-| ![](results/courbe_q_table.png) | ![](results/comparaison_agents.png) | ![](results/effet_gamma.png) |
+| **State** | Danger de la case visée par chacune des 5 actions (`bloqué`, `libre`, `serré`, `mortel`) + côté de l'ouverture. Au plus 2304 états. | Grille 7 x 6 autour du poulet, sécurité de chaque case à 6 instants, 392 nombres réels. |
+| **Actions** | haut, gauche, droite, bas, attendre. Une décision toutes les 0,18 s. | idem |
+| **Reward** | +1 par nouvelle rangée atteinte, -10 à la mort. | idem |
+| **Q(s, a)** | Une case de la Q-table | Une sortie du réseau |
 
-La courbe d'entraînement est plus basse que le score final : pendant l'entraînement l'agent explore encore (ε ≥ 0.02), pendant l'évaluation il n'explore plus (ε = 0).
+L'observation dit ce qui va arriver, jamais quoi faire : c'est l'apprentissage qui trouve la décision.
 
 ## Ré-entraîner et évaluer
 
 ```bash
-python train.py                    # 30 000 épisodes (environ 8 minutes), écrase results/q_table.json
-python evaluate.py --parties 200   # aléatoire vs règles vs Q-learning sur les mêmes cartes
+python train_dqn.py                # DQN, 1 million de pas (environ 30 minutes), écrase results/dqn.npz
+python train.py                    # Q-learning, 30 000 parties (environ 8 minutes), écrase results/q_table.json
+python evaluate.py --parties 200   # aléatoire vs règles vs Q-learning vs DQN, sur les mêmes cartes
 ```
 
-L'entraînement utilise le **vrai jeu** (`game.py`) sans fenêtre ni son (`rl_env.py`), avec le même rythme de décision qu'en jeu.
-
-Expérience sur γ :
-
-```bash
-python train.py --episodes 15000 --gamma 0.5 --sortie results/q_gamma05.json
-python evaluate.py --q_table results/q_gamma05.json
-```
+L'entraînement utilise le **vrai jeu** (`game.py`) sans fenêtre ni son (`rl_env.py`), avec le même rythme de décision qu'en jeu. Pour essayer d'autres réglages sans écraser l'agent fourni : `python train_dqn.py --sortie results/essai.npz` puis `python evaluate.py --dqn results/essai.npz`.
 
 ## Organisation du code
 
@@ -118,16 +137,17 @@ python evaluate.py --q_table results/q_gamma05.json
 | `renderer.py`, `sprites.py`, `sounds.py` | Dessin isométrique, HUD, sons générés |
 | `settings.py`, `utils.py` | Constantes et petites fonctions |
 | `ai.py` | Agent de comparaison à règles écrites à la main |
-| `perception.py` | État discret de l'agent |
-| `agent_q.py` | Agent Q-learning : Q-table, ε-greedy, mise à jour |
+| `perception.py`, `agent_q.py`, `train.py` | Q-learning : état discret, Q-table, entraînement |
+| `observation.py`, `agent_dqn.py`, `train_dqn.py` | DQN : observation, réseau + replay buffer + target network, entraînement |
 | `rl_env.py` | Le jeu sans affichage, pour l'entraînement |
-| `train.py`, `evaluate.py` | Entraînement, évaluation, figures |
-| `results/` | Q-tables entraînées, courbes, GIF de démo |
+| `evaluate.py` | Comparaison des agents, figures |
+| `results/` | Agents entraînés, courbes, GIF de démo |
 
 ## Limites et suite
 
-- L'état est choisi à la main : l'agent ne voit pas l'écran. Pour apprendre directement depuis les pixels, il faudrait passer au **Deep Q-learning (DQN)**, où un réseau de neurones remplace la Q-table.
-- Sur 200 parties de test : 49 % des morts sur une route, 22 % sur une voie ferrée, 19 % dans l'eau. Dans 143 cas sur 200, toutes les actions étaient déjà bloquées ou mortelles à la dernière décision : l'agent s'était piégé un ou deux coups plus tôt, ce que sa perception à court terme ne voit pas.
+- Le DQN meurt encore : sa vision s'arrête à 4 rangées devant et moins d'une seconde dans le futur. Une vision plus large (6 rangées, 1,3 s) a donné 83.6 au lieu de 92.3 : plus d'entrées demandent plus d'entraînement.
+- L'observation est construite à la main à partir de l'état du jeu. L'étape suivante serait d'apprendre directement depuis les pixels avec un réseau convolutif, comme le DQN d'origine sur les jeux Atari, mais il faudrait beaucoup plus de calcul (GPU).
+- Le DQN est moins régulier que le Q-learning : son score de validation oscille pendant l'entraînement, d'où la sauvegarde du meilleur réseau.
 
 ## Auteurs
 

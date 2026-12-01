@@ -24,7 +24,8 @@ R_MORT = -10.0                                         # écrasé, noyé ou attr
 
 
 class EnvCrossy:
-    def __init__(self):
+    def __init__(self, observer=percevoir):
+        self.observer = observer                       # percevoir (Q-table) ou observer (DQN)
         pygame.init()
         self.jeu = Game(pygame.display.set_mode((W, H)))
         self.jeu.snd = {}                              # pas de son pendant l'entraînement
@@ -33,7 +34,7 @@ class EnvCrossy:
     def reset(self, graine=None):
         self.jeu.reset("play", seed=graine)
         self.jeu.started = True                        # l'aigle presse l'agent dès le début
-        return percevoir(self.jeu)
+        return self.observer(self.jeu)
 
     def step(self, action):
         jeu = self.jeu
@@ -46,7 +47,7 @@ class EnvCrossy:
                 break
         fini = jeu.state != "play"
         recompense = R_AVANCE * (jeu.p.max_y - avant) + (R_MORT if fini else 0.0)
-        return percevoir(jeu), recompense, fini
+        return self.observer(jeu), recompense, fini
 
     @property
     def score(self):

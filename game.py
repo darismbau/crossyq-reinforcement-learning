@@ -8,10 +8,12 @@ import sys
 import pygame
 
 from agent_q import AgentQ, ACTIONS
+from agent_dqn import AgentDQN
 from ai import CrossyAI
 from perception import percevoir
+from observation import observer
 from settings import (LEAD, HOP_T, COL_MAX, WRAP, LOG_SNAP_SPEED, LOG_DIP_DEPTH, LOG_DIP_TIME,
-                      SAVE_FILE, ZT, SKINS, LEVEL_STEP, AI_STEP, Q_TABLE_FILE,
+                      SAVE_FILE, ZT, SKINS, LEVEL_STEP, AI_STEP, Q_TABLE_FILE, DQN_FILE,
                       CAM_SMOOTH_Y, CAM_SMOOTH_X, COP_INTERVAL_START, COP_INTERVAL_END, COP_MIN_SCORE, COP_SPEED)
 from utils import shade, pd, creep_speed, difficulty
 from world import World, ground_z, ground_color
@@ -31,7 +33,8 @@ class Game(RenderMixin):
         self.snd = make_sounds()
         self.ai = CrossyAI()               # agent à règles écrites à la main (référence)
         self.agent_q = AgentQ.charger(Q_TABLE_FILE) if Q_TABLE_FILE.exists() else None   # agent entraîné
-        self.ai_mode = None                # None = joueur humain | "q" = Q-learning | "regles" = agent à règles
+        self.agent_dqn = AgentDQN.charger(DQN_FILE) if DQN_FILE.exists() else None         # réseau entraîné
+        self.ai_mode = None                # None = humain | "dqn" = DQN | "q" = Q-learning | "regles" = à règles
         self.ai_vue = None                 # dernière décision de l'agent Q (affichée dans le HUD)
         self.ai_timer = 0.0
         self.load()
@@ -161,8 +164,8 @@ class Game(RenderMixin):
             pygame.quit()
             sys.exit()
         if k == pygame.K_i and self.state in ("title", "play"):
-            # I : humain -> agent Q-learning -> agent à règles -> humain
-            modes = [None, "q", "regles"] if self.agent_q else [None, "regles"]
+            # I : humain -> DQN -> Q-learning -> agent à règles -> humain (seulement les agents disponibles)
+            modes = [None] + ["dqn"] * bool(self.agent_dqn) + ["q"] * bool(self.agent_q) + ["regles"]
             self.ai_mode = modes[(modes.index(self.ai_mode) + 1) % len(modes)]
             self.ai_timer, self.ai_vue = 0.0, None
             if self.state == "title":
@@ -495,7 +498,12 @@ class Game(RenderMixin):
             self.ai_timer += dt
             if self.ai_timer >= AI_STEP:
                 self.ai_timer = 0.0
-                if self.ai_mode == "q":            # politique apprise : argmax_a Q(s, a), sans exploration
+                if self.ai_mode == "dqn":          # réseau de neurones : argmax_a Q(s, a), sans exploration
+                    q = self.agent_dqn.valeurs(observer(self))
+                    a = int(q.argmax())
+                    self.ai_vue = (percevoir(self), [float(v) for v in q], a)
+                    action = ACTIONS[a]
+                elif self.ai_mode == "q":          # politique apprise : argmax_a Q(s, a), sans exploration
                     etat = percevoir(self)
                     a = self.agent_q.meilleure_action(etat)
                     self.ai_vue = (etat, list(self.agent_q.valeurs(etat)), a)
