@@ -1,6 +1,6 @@
 # CrossyQ - Reinforcement Learning
 
-Un agent apprend tout seul à traverser routes, rivières et voies ferrées. Deux algorithmes **model-free** du cours, l'un après l'autre : le **Q-learning** (une Q-table), puis le **Deep Q-Network (DQN)** (un réseau de neurones), qui est notre agent final.
+Un agent apprend tout seul à traverser routes, rivières et voies ferrées. Deux algorithmes **model-free** du cours, l'un après l'autre : le **Q-learning** (une Q-table), puis le **Deep Q-Network (DQN)** (un réseau de neurones), qui est notre agent final. En plus, une comparaison avec **PPO**, un algorithme model-free d'une autre famille (il apprend directement la policy).
 Projet du cours *Artificial Intelligence and Reinforcement Learning* (ENSISA, 2A Informatique & Réseaux, 2026-2027).
 
 ![Agent en action](results/demo.gif)
@@ -24,10 +24,11 @@ Sur l'écran titre, appuyer sur **I** pour laisser jouer l'IA. Chaque appui sur 
 |---|---|
 | Joueur humain | vous, au clavier |
 | IA : Deep Q-Network | l'agent final, un réseau de neurones entraîné (`results/dqn.npz`) |
+| IA : PPO | l'agent de comparaison PPO, une policy entraînée (`results/ppo.npz`) |
 | IA : Q-learning | le premier agent, une Q-table (`results/q_table.json`) |
 | IA : règles écrites à la main | un agent de comparaison, qui n'apprend rien |
 
-En mode DQN ou Q-learning, le panneau en bas à gauche montre en direct le danger de chaque action et les Q-valeurs de l'agent. L'action entourée en jaune est celle qu'il choisit.
+En mode DQN ou Q-learning, le panneau en bas à gauche montre en direct le danger de chaque action et les Q-valeurs de l'agent ; en mode PPO, la probabilité de chaque action, π(a|s). L'action entourée en jaune est celle qu'il choisit.
 
 **Contrôles :** flèches, ZQSD ou WASD pour bouger, Espace pour avancer, P pause, R rejouer, C changer de personnage (écran titre), Échap quitter.
 
@@ -43,12 +44,13 @@ Score = nombre de rangées traversées, sur **200 cartes jamais vues pendant l'e
 | Règles écrites à la main (`ai.py`) | 40.1 | 32.5 | 165 |
 | Q-learning (Q-table, 30 000 parties) | 61.4 | 64.5 | 162 |
 | **DQN (réseau de neurones, 1 million de pas)** | **92.1** | **93** | **225** |
+| PPO (acteur et critique, 3 millions de pas) | 91.5 | 94.5 | 213 |
 
-Sur 1000 autres cartes : Q-learning 56.6 de moyenne, DQN 92.3. Le DQN fait **environ 60 % de mieux** que le Q-learning.
+Sur 1000 autres cartes : Q-learning 56.6 de moyenne, DQN 92.3, PPO 94.9. Le DQN fait **environ 60 % de mieux** que le Q-learning. DQN et PPO sont au même niveau : l'écart entre eux change de signe selon les cartes.
 
-| Comparaison des agents | Apprentissage du DQN | Apprentissage du Q-learning |
-|---|---|---|
-| ![](results/comparaison_agents.png) | ![](results/courbe_dqn.png) | ![](results/courbe_q_table.png) |
+| Comparaison des agents | Apprentissage du DQN | Apprentissage de PPO | Apprentissage du Q-learning |
+|---|---|---|---|
+| ![](results/comparaison_agents.png) | ![](results/courbe_dqn.png) | ![](results/courbe_ppo.png) | ![](results/courbe_q_table.png) |
 
 Les courbes d'entraînement sont plus basses que les scores finaux : pendant l'entraînement l'agent explore encore (ε ≥ 0.02), pendant l'évaluation il n'explore plus (ε = 0).
 
@@ -93,6 +95,29 @@ Même principe, même cible `r + γ max Q(s', a')`, même ε-greedy. Mais `Q(s, 
 
 Réglages : γ = 0.99, learning rate 2.5e-4, ε de 1 à 0.02 sur les 300 000 premiers pas, 1 million de pas (environ 16 000 parties). Pendant l'entraînement, le réseau est testé sur 40 cartes de validation tous les 50 000 pas et on garde le meilleur.
 
+## Comparaison avec PPO
+
+**PPO** (Proximal Policy Optimization, 2017) est lui aussi model-free, mais d'une autre famille : au lieu d'apprendre `Q(s, a)` puis de prendre le max, il apprend **directement la policy** `π(a|s)`, les probabilités de chaque action. Il utilise deux réseaux, avec la même observation que le DQN :
+
+| Réseau | Rôle |
+|---|---|
+| **Acteur** (actor) | observation → probabilités des 5 actions `π(a\|s)` |
+| **Critique** (critic) | observation → `V(s)`, la valeur de la situation |
+
+Boucle (`train_ppo.py`) : on joue 4096 pas avec la policy actuelle (l'action est **tirée au hasard selon π** : c'est l'exploration, il n'y a pas de ε). On calcule pour chaque pas l'**avantage** `A` = "cette action a-t-elle fait mieux que ce que prévoyait `V(s)` ?" (méthode GAE, λ = 0.95). On augmente la probabilité des actions à avantage positif et on baisse les autres, mais sans s'éloigner de plus de 20 % de l'ancienne policy : c'est le **clip** de PPO, qui le rend stable. Puis on recommence. Le critique apprend `V(s)` en parallèle.
+
+Réglages : γ = 0.99, learning rate 2.5e-4 qui descend jusqu'à 0, bonus d'entropie 0.003, 3 millions de pas (environ 35 minutes). Écrit avec numpy, comme le DQN (`agent_ppo.py`).
+
+| | DQN | PPO |
+|---|---|---|
+| Ce qu'il apprend | `Q(s, a)` (value-based) | `π(a\|s)` et `V(s)` (policy-based, actor-critic) |
+| Exploration | ε-greedy | tirage selon π |
+| Données | rejouées depuis le replay buffer (off-policy) | utilisées une fois puis jetées (on-policy) |
+| Pas d'entraînement | 1 million | 3 millions |
+| Score (1000 cartes) | 92.3 | 94.9 |
+
+**Conclusion :** deux familles différentes d'algorithmes model-free arrivent au même niveau. Ce qui limite l'agent n'est donc pas l'algorithme mais ce qu'il voit (4 rangées, 0,9 s). On garde le DQN comme agent principal, car c'est la suite directe du Q-learning vu en cours (diapo 44).
+
 ## Ce qu'on a repris du cours
 
 | Notion du cours (séance 3) | Dans le projet |
@@ -121,8 +146,9 @@ L'observation dit ce qui va arriver, jamais quoi faire : c'est l'apprentissage q
 
 ```bash
 python train_dqn.py                # DQN, 1 million de pas (environ 30 minutes), écrase results/dqn.npz
+python train_ppo.py                # PPO, 3 millions de pas (environ 35 minutes), écrase results/ppo.npz
 python train.py                    # Q-learning, 30 000 parties (environ 8 minutes), écrase results/q_table.json
-python evaluate.py --parties 200   # aléatoire vs règles vs Q-learning vs DQN, sur les mêmes cartes
+python evaluate.py --parties 200   # aléatoire vs règles vs Q-learning vs DQN vs PPO, sur les mêmes cartes
 ```
 
 L'entraînement utilise le **vrai jeu** (`game.py`) sans fenêtre ni son (`rl_env.py`), avec le même rythme de décision qu'en jeu. Pour essayer d'autres réglages sans écraser l'agent fourni : `python train_dqn.py --sortie results/essai.npz` puis `python evaluate.py --dqn results/essai.npz`.
@@ -139,6 +165,7 @@ L'entraînement utilise le **vrai jeu** (`game.py`) sans fenêtre ni son (`rl_en
 | `ai.py` | Agent de comparaison à règles écrites à la main |
 | `perception.py`, `agent_q.py`, `train.py` | Q-learning : état discret, Q-table, entraînement |
 | `observation.py`, `agent_dqn.py`, `train_dqn.py` | DQN : observation, réseau + replay buffer + target network, entraînement |
+| `agent_ppo.py`, `train_ppo.py` | PPO : acteur, critique, avantages (GAE), objectif clippé, entraînement |
 | `rl_env.py` | Le jeu sans affichage, pour l'entraînement |
 | `evaluate.py` | Comparaison des agents, figures |
 | `results/` | Agents entraînés, courbes, GIF de démo |

@@ -38,6 +38,7 @@ SAVE_FILE = Path.home() / ".crossyq.json"
 AI_STEP = 0.18               # une décision de l'IA toutes les 0,18 s (jeu ET entraînement)
 Q_TABLE_FILE = Path(__file__).resolve().parent / "results" / "q_table.json"
 DQN_FILE = Path(__file__).resolve().parent / "results" / "dqn.npz"         # réseau DQN entraîné
+PPO_FILE = Path(__file__).resolve().parent / "results" / "ppo.npz"         # policy PPO entraînée
 
 # --- hauteur (z) du sol de chaque type de rangée ---
 ZT = {"grass": 10, "road": 4, "river": -2, "pads": -2, "rail": 5}
