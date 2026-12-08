@@ -27,6 +27,7 @@ Sur l'écran titre, appuyer sur **I** pour laisser jouer l'IA. Chaque appui sur 
 | IA : PPO | l'agent de comparaison PPO, une policy entraînée (`results/ppo.npz`) |
 | IA : Q-learning | le premier agent, une Q-table (`results/q_table.json`) |
 | IA : règles écrites à la main | un agent de comparaison, qui n'apprend rien |
+| IA : DQN + simulation (model-based) | hors consigne, pour comparer : le DQN propose, une simulation du jeu vérifie 1,8 s à l'avance |
 
 En mode DQN ou Q-learning, le panneau en bas à gauche montre en direct le danger de chaque action et les Q-valeurs de l'agent ; en mode PPO, la probabilité de chaque action, π(a|s). L'action entourée en jaune est celle qu'il choisit.
 
@@ -118,6 +119,25 @@ Réglages : γ = 0.99, learning rate 2.5e-4 qui descend jusqu'à 0, bonus d'entr
 
 **Conclusion :** deux familles différentes d'algorithmes model-free arrivent au même niveau. Ce qui limite l'agent n'est donc pas l'algorithme mais ce qu'il voit (4 rangées, 0,9 s). On garde le DQN comme agent principal, car c'est la suite directe du Q-learning vu en cours (diapo 44).
 
+## Expérience hors consigne : un agent model-based
+
+Tous les agents ci-dessus sont **model-free** : ils ne connaissent pas les règles du jeu. Pour mesurer ce que vaut la connaissance du modèle, on a ajouté un agent **model-based** (`planificateur.py`) qui, lui, a accès au modèle parfait : à chaque décision il **copie le jeu** (y compris le hasard à venir) et **simule l'avenir** avant de jouer.
+
+**Algorithme : recherche arborescente en profondeur limitée, guidée par le DQN** (même idée qu'AlphaGo : une recherche dans l'arbre des coups, orientée par un réseau appris) :
+
+1. les 5 actions sont essayées dans l'ordre des Q-valeurs du DQN, les coups jugés mortels en dernier ;
+2. pour chaque action, on cherche sur des copies du jeu une suite de **10 décisions (1,8 s)** qui survit, en profondeur d'abord, en ignorant les sauts bloqués ;
+3. on joue la première action (dans l'ordre du DQN) qui a une suite sûre. Budget : 150 copies par décision, 1500 si la situation est difficile.
+
+Le DQN choisit où aller, la simulation écarte les pièges. Environ 35 ms par décision : ça tourne en direct dans le jeu.
+
+| Agent (50 premières cartes de test) | Moyenne | Médiane | Meilleur |
+|---|---|---|---|
+| DQN seul (model-free) | 103.6 | 115.5 | 214 |
+| **DQN + simulation (model-based)** | **221.8** | **215** | **430** |
+
+Connaître le modèle double le score. C'est la différence vue en cours (cm3, diapos 28-29) : la Dynamic Programming, A* ou Minimax supposent l'environnement connu et peuvent planifier ; le Reinforcement Learning model-free apprend sans ce modèle. Dans un vrai problème (robot, voiture), on n'a pas de copie parfaite du monde, d'où l'intérêt du model-free. Cet agent sort donc de la consigne du projet : il sert de point de comparaison.
+
 ## Ce qu'on a repris du cours
 
 | Notion du cours (séance 3) | Dans le projet |
@@ -149,6 +169,7 @@ python train_dqn.py                # DQN, 1 million de pas (environ 30 minutes),
 python train_ppo.py                # PPO, 3 millions de pas (environ 35 minutes), écrase results/ppo.npz
 python train.py                    # Q-learning, 30 000 parties (environ 8 minutes), écrase results/q_table.json
 python evaluate.py --parties 200   # aléatoire vs règles vs Q-learning vs DQN vs PPO, sur les mêmes cartes
+python evaluate.py --parties 50 --plan   # + l'agent model-based (lent)
 ```
 
 L'entraînement utilise le **vrai jeu** (`game.py`) sans fenêtre ni son (`rl_env.py`), avec le même rythme de décision qu'en jeu. Pour essayer d'autres réglages sans écraser l'agent fourni : `python train_dqn.py --sortie results/essai.npz` puis `python evaluate.py --dqn results/essai.npz`.
@@ -166,6 +187,7 @@ L'entraînement utilise le **vrai jeu** (`game.py`) sans fenêtre ni son (`rl_en
 | `perception.py`, `agent_q.py`, `train.py` | Q-learning : état discret, Q-table, entraînement |
 | `observation.py`, `agent_dqn.py`, `train_dqn.py` | DQN : observation, réseau + replay buffer + target network, entraînement |
 | `agent_ppo.py`, `train_ppo.py` | PPO : acteur, critique, avantages (GAE), objectif clippé, entraînement |
+| `planificateur.py` | Agent model-based : recherche sur des copies du jeu, guidée par le DQN (hors consigne) |
 | `rl_env.py` | Le jeu sans affichage, pour l'entraînement |
 | `evaluate.py` | Comparaison des agents, figures |
 | `results/` | Agents entraînés, courbes, GIF de démo |

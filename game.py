@@ -10,6 +10,7 @@ import pygame
 from agent_q import AgentQ, ACTIONS
 from agent_dqn import AgentDQN
 from agent_ppo import AgentPPO
+from planificateur import Planificateur
 from ai import CrossyAI
 from perception import percevoir
 from observation import observer
@@ -36,6 +37,7 @@ class Game(RenderMixin):
         self.agent_q = AgentQ.charger(Q_TABLE_FILE) if Q_TABLE_FILE.exists() else None   # agent entraîné
         self.agent_dqn = AgentDQN.charger(DQN_FILE) if DQN_FILE.exists() else None         # réseau entraîné
         self.agent_ppo = AgentPPO.charger(PPO_FILE) if PPO_FILE.exists() else None         # policy entraînée
+        self.planif = Planificateur(self.agent_dqn) if self.agent_dqn else None            # model-based (comparaison)
         self.ai_mode = None                # None = humain | "dqn" = DQN | "q" = Q-learning | "regles" = à règles
         self.ai_vue = None                 # dernière décision de l'agent Q (affichée dans le HUD)
         self.ai_timer = 0.0
@@ -166,9 +168,9 @@ class Game(RenderMixin):
             pygame.quit()
             sys.exit()
         if k == pygame.K_i and self.state in ("title", "play"):
-            # I : humain -> DQN -> PPO -> Q-learning -> agent à règles -> humain (seulement les agents disponibles)
+            # I : humain -> DQN -> PPO -> Q-learning -> règles -> DQN + simulation (model-based) -> humain (seulement les agents disponibles)
             modes = [None] + ["dqn"] * bool(self.agent_dqn) + ["ppo"] * bool(self.agent_ppo) \
-                + ["q"] * bool(self.agent_q) + ["regles"]
+                + ["q"] * bool(self.agent_q) + ["regles"] + ["plan"] * bool(self.planif)
             self.ai_mode = modes[(modes.index(self.ai_mode) + 1) % len(modes)]
             self.ai_timer, self.ai_vue = 0.0, None
             if self.state == "title":
@@ -505,6 +507,10 @@ class Game(RenderMixin):
                     q = self.agent_dqn.valeurs(observer(self))
                     a = int(q.argmax())
                     self.ai_vue = (percevoir(self), [float(v) for v in q], a)
+                    action = ACTIONS[a]
+                elif self.ai_mode == "plan":       # model-based : le DQN propose, la simulation du jeu vérifie
+                    a, _, _ = self.planif.choisir(self)
+                    self.ai_vue = (percevoir(self), [float(v) for v in self.agent_dqn.valeurs(observer(self))], a)
                     action = ACTIONS[a]
                 elif self.ai_mode == "ppo":        # policy apprise : action la plus probable de π(.|s)
                     p = self.agent_ppo.probabilites(observer(self))

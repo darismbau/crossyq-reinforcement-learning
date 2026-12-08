@@ -2,6 +2,7 @@
 aléatoire, agent à règles écrites à la main, Q-learning (Q-table), DQN et PPO (réseaux), sans exploration.
 
     python evaluate.py --parties 200
+    python evaluate.py --parties 50 --plan    # ajoute l'agent model-based (lent : environ 30 ms par décision)
 """
 import argparse
 import random
@@ -12,6 +13,7 @@ from agent_dqn import AgentDQN
 from agent_ppo import AgentPPO
 from agent_q import AgentQ, ACTIONS
 from observation import observer
+from planificateur import Planificateur
 from rl_env import EnvCrossy
 from settings import Q_TABLE_FILE, DQN_FILE, PPO_FILE
 from train import MAX_PAS
@@ -29,7 +31,7 @@ def jouer(env, choisir, graine):
     return env.score
 
 
-def evaluer(parties=100, q_table=Q_TABLE_FILE, dqn=DQN_FILE, ppo=PPO_FILE):
+def evaluer(parties=100, q_table=Q_TABLE_FILE, dqn=DQN_FILE, ppo=PPO_FILE, plan=False):
     random.seed(0)
     env = EnvCrossy()                                  # état discret pour la Q-table
     env_dqn = EnvCrossy(observer)                      # observation riche pour le réseau
@@ -49,6 +51,10 @@ def evaluer(parties=100, q_table=Q_TABLE_FILE, dqn=DQN_FILE, ppo=PPO_FILE):
     if ppo.exists():                                   # PPO : même observation que le DQN
         policy = AgentPPO.charger(ppo)
         res["PPO"] = [jouer(env_dqn, policy.meilleure_action, GRAINE_TEST + i) for i in range(parties)]
+    if plan:                                           # model-based : simule l'avenir sur des copies du jeu
+        planif = Planificateur(reseau)
+        res["DQN + simulation"] = [jouer(env_dqn, lambda _: planif.choisir(env_dqn.jeu)[0], GRAINE_TEST + i)
+                                   for i in range(parties)]
     return res
 
 
@@ -73,9 +79,11 @@ if __name__ == "__main__":
     args.add_argument("--q_table", type=Path, default=Q_TABLE_FILE)
     args.add_argument("--dqn", type=Path, default=DQN_FILE)
     args.add_argument("--ppo", type=Path, default=PPO_FILE)
+    args.add_argument("--plan", action="store_true", help="ajoute l'agent model-based (lent)")
     a = args.parse_args()
-    res = evaluer(a.parties, a.q_table, a.dqn, a.ppo)
+    res = evaluer(a.parties, a.q_table, a.dqn, a.ppo, a.plan)
     print(f"{'agent':20s} {'moyenne':>8s} {'médiane':>8s} {'max':>5s}")
     for nom, s in res.items():
         print(f"{nom:20s} {statistics.mean(s):8.1f} {statistics.median(s):8.1f} {max(s):5d}")
-    tracer(res, a.q_table.with_name("comparaison_agents.png" if a.q_table == Q_TABLE_FILE else "comparaison_" + a.q_table.stem + ".png"))
+    nom = "comparaison_avec_plan.png" if a.plan else "comparaison_agents.png"                 # ne pas écraser la figure à 200 cartes
+    tracer(res, a.q_table.with_name(nom if a.q_table == Q_TABLE_FILE else "comparaison_" + a.q_table.stem + ".png"))
