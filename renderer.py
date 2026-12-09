@@ -706,7 +706,7 @@ class RenderMixin:
             self.text("Niveau %d" % self.level, self.f_small, (W // 2, 10), (255, 240, 120), anchor="top")
         if self.state in ("play", "dead"):
             self.draw_mode_badge()
-        if self.ai_mode in ("dqn", "q") and self.ai_vue and self.state in ("play", "dead"):
+        if self.ai_mode in ("ppo", "dqn", "q") and self.ai_vue and self.state in ("play", "dead"):
             self.draw_q_panel()
         if self.state == "play" and self.t - self.lvl_t < 1.6:
             self.text("NIVEAU %d !" % self.level, self.f_mid, (W // 2, 300), (255, 240, 120))
@@ -739,7 +739,7 @@ class RenderMixin:
             self.text("PAUSE", self.f_big, (W // 2, H // 2))
 
     # ---- affichage des agents (IA) ----
-    MODES = {None: ("Joueur humain", (220, 220, 220)), "dqn": ("IA : Deep Q-Network", (110, 200, 255)),
+    MODES = {None: ("Joueur humain", (220, 220, 220)), "ppo": ("IA : PPO + calcul à l'avance", (255, 170, 210)), "dqn": ("IA : Deep Q-Network", (110, 200, 255)),
              "q": ("IA : Q-learning", (120, 230, 140)),
              "regles": ("IA : règles écrites à la main", (255, 200, 110))}
     DANGER = [("bloqué", (130, 134, 146)), ("libre", (90, 205, 110)),
@@ -769,7 +769,8 @@ class RenderMixin:
         panneau = pygame.Surface((larg, haut), pygame.SRCALPHA)
         pygame.draw.rect(panneau, (16, 20, 32, 205), panneau.get_rect(), border_radius=14)
         self.screen.blit(panneau, (x0, y0))
-        self.screen.blit(f.render("Ce que voit l'agent   |   Q(s, a)", True, (200, 215, 255)), (x0 + 14, y0 + 10))
+        ppo = self.ai_mode == "ppo"                         # PPO : probabilités de la politique (en %), pas des Q-valeurs
+        self.screen.blit(f.render("Ce que voit l'agent   |   " + ("π(a | s) en %" if ppo else "Q(s, a)"), True, (200, 215, 255)), (x0 + 14, y0 + 10))
         q_min, q_max = min(q), max(q)
         for i, nom in enumerate(self.NOMS):
             y = y0 + 38 + i * 30
@@ -783,4 +784,4 @@ class RenderMixin:
             pygame.draw.rect(self.screen, (52, 58, 76), (x0 + 176, y + 3, 72, 12), border_radius=6)
             pygame.draw.rect(self.screen, (90, 205, 110) if q[i] >= 0 else (235, 90, 80),
                              (x0 + 176, y + 3, max(6, int(72 * k)), 12), border_radius=6)
-            self.screen.blit(f.render("%+.1f" % q[i], True, (240, 240, 245)), (x0 + 254, y + 2))
+            self.screen.blit(f.render(("%.0f%%" if ppo else "%+.1f") % q[i], True, (240, 240, 245)), (x0 + 254, y + 2))

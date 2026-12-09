@@ -9,11 +9,13 @@ import pygame
 
 from agent_q import AgentQ, ACTIONS
 from agent_dqn import AgentDQN
+from agent_ppo import AgentPPO
+from planificateur import Planificateur
 from ai import CrossyAI
 from perception import percevoir
 from observation import observer
 from settings import (LEAD, HOP_T, COL_MAX, WRAP, LOG_SNAP_SPEED, LOG_DIP_DEPTH, LOG_DIP_TIME,
-                      SAVE_FILE, ZT, SKINS, LEVEL_STEP, AI_STEP, Q_TABLE_FILE, DQN_FILE,
+                      SAVE_FILE, ZT, SKINS, LEVEL_STEP, AI_STEP, Q_TABLE_FILE, DQN_FILE, PPO_FILE, PPO_HORIZON, PPO_NOEUDS,
                       CAM_SMOOTH_Y, CAM_SMOOTH_X, COP_INTERVAL_START, COP_INTERVAL_END, COP_MIN_SCORE, COP_SPEED)
 from utils import shade, pd, creep_speed, difficulty
 from world import World, ground_z, ground_color
@@ -34,7 +36,9 @@ class Game(RenderMixin):
         self.ai = CrossyAI()               # agent à règles écrites à la main (référence)
         self.agent_q = AgentQ.charger(Q_TABLE_FILE) if Q_TABLE_FILE.exists() else None   # agent entraîné
         self.agent_dqn = AgentDQN.charger(DQN_FILE) if DQN_FILE.exists() else None         # réseau entraîné
-        self.ai_mode = None                # None = humain | "dqn" = DQN | "q" = Q-learning | "regles" = à règles
+        self.agent_ppo = AgentPPO.charger(PPO_FILE) if PPO_FILE.exists() else None         # réseau PPO entraîné
+        self.planif = Planificateur(self.agent_ppo, PPO_HORIZON, PPO_NOEUDS) if self.agent_ppo else None
+        self.ai_mode = None                # None = humain | "ppo" = PPO + calcul à l'avance | "dqn" | "q" | "regles"
         self.ai_vue = None                 # dernière décision de l'agent Q (affichée dans le HUD)
         self.ai_timer = 0.0
         self.load()
@@ -164,8 +168,8 @@ class Game(RenderMixin):
             pygame.quit()
             sys.exit()
         if k == pygame.K_i and self.state in ("title", "play"):
-            # I : humain -> DQN -> Q-learning -> agent à règles -> humain (seulement les agents disponibles)
-            modes = [None] + ["dqn"] * bool(self.agent_dqn) + ["q"] * bool(self.agent_q) + ["regles"]
+            # I : humain -> PPO -> DQN -> Q-learning -> agent à règles -> humain (seulement les agents disponibles)
+            modes = [None] + ["ppo"] * bool(self.agent_ppo) + ["dqn"] * bool(self.agent_dqn) + ["q"] * bool(self.agent_q) + ["regles"]
             self.ai_mode = modes[(modes.index(self.ai_mode) + 1) % len(modes)]
             self.ai_timer, self.ai_vue = 0.0, None
             if self.state == "title":
@@ -498,7 +502,12 @@ class Game(RenderMixin):
             self.ai_timer += dt
             if self.ai_timer >= AI_STEP:
                 self.ai_timer = 0.0
-                if self.ai_mode == "dqn":          # réseau de neurones : argmax_a Q(s, a), sans exploration
+                if self.ai_mode == "ppo":          # PPO propose, la simulation de l'avenir vérifie (planificateur.py)
+                    probas = self.agent_ppo.valeurs(observer(self))
+                    a = self.planif.choisir(self)
+                    self.ai_vue = (percevoir(self), [100.0 * float(v) for v in probas], a)
+                    action = ACTIONS[a]
+                elif self.ai_mode == "dqn":        # réseau de neurones : argmax_a Q(s, a), sans exploration
                     q = self.agent_dqn.valeurs(observer(self))
                     a = int(q.argmax())
                     self.ai_vue = (percevoir(self), [float(v) for v in q], a)

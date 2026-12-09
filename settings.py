@@ -38,6 +38,9 @@ SAVE_FILE = Path.home() / ".crossyq.json"
 AI_STEP = 0.18               # une décision de l'IA toutes les 0,18 s (jeu ET entraînement)
 Q_TABLE_FILE = Path(__file__).resolve().parent / "results" / "q_table.json"
 DQN_FILE = Path(__file__).resolve().parent / "results" / "dqn.npz"         # réseau DQN entraîné
+PPO_FILE = Path(__file__).resolve().parent / "results" / "ppo.npz"         # réseau PPO entraîné
+PPO_HORIZON = 6              # le PPO calcule à l'avance 6 décisions (~1,1 s) avant de jouer
+PPO_NOEUDS = 120             # au plus 120 simulations par décision (en moyenne ~10 suffisent) : évite les à-coups
 
 # --- hauteur (z) du sol de chaque type de rangée ---
 ZT = {"grass": 10, "road": 4, "river": -2, "pads": -2, "rail": 5}
